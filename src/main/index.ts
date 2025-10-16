@@ -1,4 +1,4 @@
-import { app, shell, BrowserWindow, Tray, Menu, globalShortcut, nativeImage } from 'electron'
+import { app, shell, BrowserWindow, Tray, Menu, globalShortcut, nativeImage, dialog } from 'electron'
 import { join } from 'path'
 import { electronApp, optimizer, is } from '@electron-toolkit/utils'
 import icon from '../../resources/icon.png?asset'
@@ -132,12 +132,38 @@ function registerGlobalShortcuts(): void {
 // This method will be called when Electron has finished
 // initialization and is ready to create browser windows.
 // Some APIs can only be used after this event occurs.
-app.whenReady().then(() => {
+app.whenReady().then(async () => {
   // Set app user model id for windows
   electronApp.setAppUserModelId('com.goboard')
 
-  // Initialize database
-  dbManager.initialize()
+  // Initialize database with error handling
+  const dbInitialized = await dbManager.initialize()
+  
+  if (!dbInitialized) {
+    const result = await dialog.showMessageBox({
+      type: 'error',
+      title: 'Database Error',
+      message: 'Failed to initialize database',
+      detail: 'The database might be corrupted. Would you like to recreate it?\n\nA backup of your current database will be created before recreating. You can restore it later if needed.',
+      buttons: ['Recreate Database & Backup', 'Quit'],
+      defaultId: 0,
+      cancelId: 1
+    })
+    
+    if (result.response === 0) {
+      // User chose to recreate
+      const recreated = await dbManager.recreateDatabase()
+      if (!recreated) {
+        dialog.showErrorBox('Fatal Error', 'Failed to recreate database. Please check permissions and try again.')
+        app.quit()
+        return
+      }
+    } else {
+      // User chose to quit
+      app.quit()
+      return
+    }
+  }
 
   // Default open or close DevTools by F12 in development
   // and ignore CommandOrControl + R in production.

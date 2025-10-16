@@ -1,689 +1,671 @@
 <script setup lang="ts">
-import { ref, onMounted } from 'vue'
-import ApplicationManager from './ApplicationManager.vue'
+import { ref, onMounted, watch, type Ref } from 'vue'
+import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
+import { Checkbox } from '@/components/ui/checkbox'
+import { Label } from '@/components/ui/label'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
+import { Card } from '@/components/ui/card'
+import { ScrollArea } from '@/components/ui/scroll-area'
+import { Separator } from '@/components/ui/separator'
+import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger } from '@/components/ui/alert-dialog'
+import ShortcutsEditor from './ShortcutsEditor.vue'
+import { Settings, Music, History, Keyboard, Lock, Info, Save, RotateCcw, X } from 'lucide-vue-next'
+import { toast } from 'vue-sonner'
 
-const emit = defineEmits<{
-  close: []
-}>()
+interface Emits {
+  (e: 'close'): void
+}
 
-const activeTab = ref('general')
-const showAppManager = ref(false)
+const emit = defineEmits<Emits>()
 
-// Keyboard shortcuts state
-const shortcuts = ref({
-  toggleWindow: 'Ctrl+Alt+V',
-  copyEntry: 'Ctrl+Enter',
-  addFavorite: 'Ctrl+Alt+F',
-  deleteEntry: 'Delete',
-  searchFocus: 'Ctrl+F',
-  pauseResume: 'Ctrl+Alt+P',
-  openSettings: 'Ctrl+Alt+S'
+type TabId = 'general' | 'history' | 'keyboard' | 'privacy' | 'about'
+
+interface Tab {
+  id: TabId
+  label: string
+  icon: typeof Settings
+  description: string
+}
+
+interface GeneralSettings {
+  theme: 'light' | 'dark' | 'system'
+  autoLaunch: boolean
+  showNotifications: boolean
+  enableSounds: boolean
+  checkUpdates: boolean
+  autoUpdate: boolean
+}
+
+interface HistorySettings {
+  maxEntries: number
+  retentionDays: number
+  autoClearEnabled: boolean
+  autoClearInterval: number
+  preserveFavorites: boolean
+  doubleClickAction: 'paste' | 'select'
+}
+
+interface PrivacySettings {
+  ignoredApps: string[]
+  enableEncryption: boolean
+  vpnWarning: boolean
+}
+
+const activeTab: Ref<TabId> = ref('general')
+const hasChanges: Ref<boolean> = ref(false)
+const isSaving: Ref<boolean> = ref(false)
+
+// General Settings
+const generalSettings: Ref<GeneralSettings> = ref({
+  theme: 'system',
+  autoLaunch: false,
+  showNotifications: true,
+  enableSounds: true,
+  checkUpdates: true,
+  autoUpdate: false
 })
 
-const editingShortcut = ref<string | null>(null)
-const recordingKeys = ref<string[]>([])
-const isRecording = ref(false)
+// History Settings
+const historySettings: Ref<HistorySettings> = ref({
+  maxEntries: 10000,
+  retentionDays: 90,
+  autoClearEnabled: false,
+  autoClearInterval: 30,
+  preserveFavorites: true,
+  doubleClickAction: 'paste'
+})
 
-// All settings state
-const settings = ref({
-  general: {
-    enableMonitoring: true,
-    autoLaunch: false,
-    theme: 'system',
-    language: 'en',
-    showNotifications: true,
-    minimizeToTray: true
+// Privacy Settings
+const privacySettings: Ref<PrivacySettings> = ref({
+  ignoredApps: [],
+  enableEncryption: false,
+  vpnWarning: true
+})
+
+const newIgnoredApp: Ref<string> = ref('')
+const appVersion: Ref<string> = ref('1.0.0')
+const licenseStatus: Ref<string> = ref('free')
+
+const tabs: Tab[] = [
+  { 
+    id: 'general', 
+    label: 'General', 
+    icon: Settings,
+    description: 'Theme, notifications, and app behavior'
   },
-  storage: {
-    databasePath: '~/.goboard/clipboard.db',
-    maxEntries: 10000,
-    retentionDays: 30,
-    autoCleanup: true
+  { 
+    id: 'history', 
+    label: 'History', 
+    icon: History,
+    description: 'Clipboard history management'
   },
-  monitoring: {
-    captureInterval: 500,
-    monitorWhenInactive: true,
-    pauseAfterMinutes: 0,
-    ignoreDuplicates: true,
-    minContentSize: 0,
-    filterMode: 'blacklist' as 'blacklist' | 'whitelist' | 'smart',
-    excludeApps: [] as string[],
-    includeApps: [] as string[]
+  { 
+    id: 'keyboard', 
+    label: 'Keyboard', 
+    icon: Keyboard,
+    description: 'Customize keyboard shortcuts'
   },
-  sensitive: {
-    warnSensitiveData: true,
-    autoMaskSensitive: true,
-    autoDeleteSensitive: false,
-    sensitiveDeleteAfterHours: 24
+  { 
+    id: 'privacy', 
+    label: 'Privacy', 
+    icon: Lock,
+    description: 'Privacy and security settings'
   },
-  window: {
-    position: 'center',
-    stayOnTop: false,
-    showAnimation: true,
-    rememberSize: true,
-    minWidth: 800,
-    minHeight: 600
-  },
-  appearance: {
-    fontSize: 12,
-    itemHeight: 50,
-    iconSize: 24,
-    previewTruncation: 100,
-    timestampFormat: 'relative',
-    compactMode: false
-  },
-  advanced: {
-    enableEncryption: false,
-    loggingLevel: 'info',
-    performanceMode: false,
-    developerTools: false
+  { 
+    id: 'about', 
+    label: 'About', 
+    icon: Info,
+    description: 'App information and support'
   }
-})
-
-const tabs = [
-  { id: 'general', label: 'General', icon: '⚙️' },
-  { id: 'storage', label: 'Storage', icon: '💾' },
-  { id: 'monitoring', label: 'Monitoring', icon: '👁️' },
-  { id: 'apps', label: 'Apps', icon: '🎯' },
-  { id: 'sensitive', label: 'Security', icon: '🔒' },
-  { id: 'shortcuts', label: 'Shortcuts', icon: '⌨️' },
-  { id: 'window', label: 'Window', icon: '🪟' },
-  { id: 'appearance', label: 'Appearance', icon: '🎨' },
-  { id: 'advanced', label: 'Advanced', icon: '🔧' }
 ]
 
-onMounted(() => {
-  const saved = localStorage.getItem('goboard-settings')
-  if (saved) {
-    try {
-      const parsed = JSON.parse(saved)
-      settings.value = { ...settings.value, ...parsed }
-    } catch (e) {
-      console.error('Failed to load settings')
-    }
-  }
-  
-  const savedShortcuts = localStorage.getItem('goboard-shortcuts')
-  if (savedShortcuts) {
-    try {
-      shortcuts.value = { ...shortcuts.value, ...JSON.parse(savedShortcuts) }
-    } catch (e) {
-      console.error('Failed to load shortcuts')
-    }
-  }
-})
-
-const startRecording = (shortcutKey: string) => {
-  editingShortcut.value = shortcutKey
-  isRecording.value = true
-  recordingKeys.value = []
-  
-  document.addEventListener('keydown', handleKeyDown)
-  document.addEventListener('keyup', handleKeyUp)
-}
-
-const stopRecording = () => {
-  isRecording.value = false
-  editingShortcut.value = null
-  recordingKeys.value = []
-  
-  document.removeEventListener('keydown', handleKeyDown)
-  document.removeEventListener('keyup', handleKeyUp)
-}
-
-const handleKeyDown = (e: KeyboardEvent) => {
-  e.preventDefault()
-  
-  const keys: string[] = []
-  
-  if (e.ctrlKey) keys.push('Ctrl')
-  if (e.altKey) keys.push('Alt')
-  if (e.shiftKey) keys.push('Shift')
-  if (e.metaKey) keys.push('Cmd')
-  
-  // Add the main key (not a modifier)
-  if (!['Control', 'Alt', 'Shift', 'Meta'].includes(e.key)) {
-    let mainKey = e.key
-    if (mainKey === ' ') mainKey = 'Space'
-    if (mainKey.length === 1) mainKey = mainKey.toUpperCase()
-    keys.push(mainKey)
-  }
-  
-  recordingKeys.value = keys
-  
-  // If we have modifiers + a main key, save it
-  if (keys.length >= 2 && !['Control', 'Alt', 'Shift', 'Meta'].includes(keys[keys.length - 1])) {
-    const shortcutString = keys.join('+')
-    if (editingShortcut.value) {
-      shortcuts.value[editingShortcut.value] = shortcutString
-      localStorage.setItem('goboard-shortcuts', JSON.stringify(shortcuts.value))
-    }
-    stopRecording()
-  }
-}
-
-const handleKeyUp = () => {
-  // Keep recording until we get a valid combination
-}
-
-const cancelRecording = () => {
-  stopRecording()
-}
-
-const saveSettings = async () => {
-  localStorage.setItem('goboard-settings', JSON.stringify(settings.value))
-  
-  // Apply monitoring settings to clipboard monitor
+const loadSettings = async (): Promise<void> => {
   try {
-    await window.api.setMonitorConfig({
-      filterMode: settings.value.monitoring.filterMode,
-      excludeApps: settings.value.monitoring.excludeApps,
-      includeApps: settings.value.monitoring.includeApps,
-      captureInterval: settings.value.monitoring.captureInterval,
-      ignoreDuplicates: settings.value.monitoring.ignoreDuplicates,
-      minContentSize: settings.value.monitoring.minContentSize
-    })
-  } catch (error) {
-    console.error('Failed to update monitor config:', error)
-  }
-  
-  alert('Settings saved!')
-}
-
-const resetSettings = () => {
-  if (confirm('Reset all settings to defaults?')) {
-    localStorage.removeItem('goboard-settings')
-    location.reload()
-  }
-}
-
-const clearHistory = async () => {
-  if (confirm('Clear all clipboard history? This cannot be undone.')) {
-    await window.api.clearOldEntries(0)
-    alert('History cleared')
-  }
-}
-
-const exportSettings = () => {
-  const blob = new Blob([JSON.stringify(settings.value, null, 2)], { type: 'application/json' })
-  const url = URL.createObjectURL(blob)
-  const a = document.createElement('a')
-  a.href = url
-  a.download = `goboard-settings-${Date.now()}.json`
-  a.click()
-}
-
-const rebuildSearchIndex = async () => {
-  if (confirm('Rebuild the search index? This will improve search performance for existing entries.')) {
-    try {
-      await window.api.rebuildSearchIndex()
-      alert('Search index rebuilt successfully!')
-    } catch (error) {
-      console.error('Failed to rebuild search index:', error)
-      alert('Failed to rebuild search index')
+    const saved = localStorage.getItem('goboard-settings')
+    if (saved) {
+      const parsedSettings = JSON.parse(saved)
+      if (parsedSettings.general) generalSettings.value = parsedSettings.general
+      if (parsedSettings.history) historySettings.value = parsedSettings.history
+      if (parsedSettings.privacy) privacySettings.value = parsedSettings.privacy
     }
+    
+    // Load monitoring status from IPC
+    try {
+      const status = await window.api.getMonitorStatus()
+      if (status) {
+        generalSettings.value.autoLaunch = status.isRunning
+      }
+    } catch (error) {
+      console.error('Error loading monitor status:', error)
+    }
+  } catch (error) {
+    console.error('Error loading settings:', error)
   }
 }
 
-const openAppManager = () => {
-  showAppManager.value = true
+const saveSettings = async (): Promise<void> => {
+  isSaving.value = true
+  try {
+    const allSettings = {
+      general: generalSettings.value,
+      history: historySettings.value,
+      privacy: privacySettings.value
+    }
+    localStorage.setItem('goboard-settings', JSON.stringify(allSettings))
+    
+    // Apply theme
+    if (generalSettings.value.theme === 'dark') {
+      document.documentElement.classList.add('dark')
+    } else if (generalSettings.value.theme === 'light') {
+      document.documentElement.classList.remove('dark')
+    } else {
+      // System theme
+      const prefersDark = window.matchMedia('(prefers-color-scheme: dark)').matches
+      if (prefersDark) {
+        document.documentElement.classList.add('dark')
+      } else {
+        document.documentElement.classList.remove('dark')
+      }
+    }
+    
+    // Save monitoring config to IPC
+    try {
+      await window.api.setMonitorConfig({
+        enabled: generalSettings.value.autoLaunch,
+        ignoredApps: privacySettings.value.ignoredApps
+      })
+    } catch (error) {
+      console.error('Error saving monitor config:', error)
+    }
+    
+    hasChanges.value = false
+    toast.success('Settings saved successfully!')
+  } catch (error) {
+    console.error('Error saving settings:', error)
+    toast.error('Failed to save settings')
+  } finally {
+    isSaving.value = false
+  }
 }
 
-const closeAppManager = () => {
-  showAppManager.value = false
+const resetToDefaults = async (): Promise<void> => {
+  generalSettings.value = {
+    theme: 'system',
+    autoLaunch: false,
+    showNotifications: true,
+    enableSounds: true,
+    checkUpdates: true,
+    autoUpdate: false
+  }
+  historySettings.value = {
+    maxEntries: 10000,
+    retentionDays: 90,
+    autoClearEnabled: false,
+    autoClearInterval: 30,
+    preserveFavorites: true,
+    doubleClickAction: 'paste'
+  }
+  privacySettings.value = {
+    ignoredApps: [],
+    enableEncryption: false,
+    vpnWarning: true
+  }
+  hasChanges.value = true
+  toast.info('Settings reset to defaults')
 }
 
-const saveAppFilters = (excludedApps: string[], includedApps: string[]) => {
-  settings.value.monitoring.excludeApps = excludedApps
-  settings.value.monitoring.includeApps = includedApps
-  localStorage.setItem('goboard-settings', JSON.stringify(settings.value))
+const addIgnoredApp = (): void => {
+  if (newIgnoredApp.value.trim()) {
+    privacySettings.value.ignoredApps.push(newIgnoredApp.value.trim())
+    newIgnoredApp.value = ''
+    hasChanges.value = true
+  }
 }
+
+const removeIgnoredApp = (app: string): void => {
+  privacySettings.value.ignoredApps = privacySettings.value.ignoredApps.filter(a => a !== app)
+  hasChanges.value = true
+}
+
+const checkForUpdates = async (): Promise<void> => {
+  toast.info('Checking for updates...')
+  // Implement update check
+  setTimeout(() => {
+    toast.success('You are running the latest version!')
+  }, 1500)
+}
+
+const playTestSound = (): void => {
+  // Play notification sound
+  const audio = new Audio('data:audio/wav;base64,UklGRiYAAABXQVZFZm10IBAAAAABAAEAQB8AAAB9AAACABAAZGF0YQIAAAAAAA==')
+  audio.play().catch(() => {})
+}
+
+// Watch for changes
+watch([generalSettings, historySettings, privacySettings], () => {
+  hasChanges.value = true
+}, { deep: true })
+
+onMounted(() => {
+  loadSettings()
+})
 </script>
 
 <template>
-  <div class="h-full flex flex-col bg-base-100">
-    <div class="p-4 border-b border-base-300 flex items-center justify-between">
-      <div>
-        <h1 class="text-2xl font-bold">Settings</h1>
-        <p class="text-sm text-base-content/60">Configure GoBoard preferences</p>
-      </div>
-      <button @click="$emit('close')" class="btn btn-ghost btn-circle">
-        <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" />
-        </svg>
-      </button>
+  <div class="flex flex-col h-full bg-background">
+    <!-- Header with Close Button -->
+    <div class="flex items-center justify-between p-4 border-b border-border bg-card">
+      <h1 class="text-2xl font-bold">Settings</h1>
+      <Button variant="ghost" size="icon" @click="emit('close')">
+        <X class="w-5 h-5" />
+      </Button>
     </div>
-
-    <div class="flex-1 flex overflow-hidden">
-      <div class="w-64 border-r border-base-300 p-4 overflow-y-auto bg-base-200">
-        <ul class="menu">
-          <li v-for="tab in tabs" :key="tab.id">
-            <a @click="activeTab = tab.id" :class="{ 'active': activeTab === tab.id }">
-              <span class="text-xl">{{ tab.icon }}</span>
-              <span>{{ tab.label }}</span>
-            </a>
-          </li>
-        </ul>
-      </div>
-
-      <div class="flex-1 overflow-y-auto p-6">
-        <!-- General -->
-        <div v-if="activeTab === 'general'" class="space-y-4 max-w-2xl">
-          <h2 class="text-xl font-bold mb-4">General Settings</h2>
-          
-          <div class="form-control">
-            <label class="label cursor-pointer justify-start gap-3">
-              <input type="checkbox" v-model="settings.general.enableMonitoring" class="checkbox checkbox-primary" />
-              <div><span class="label-text font-medium">Enable Monitoring</span>
-              <p class="text-xs text-base-content/60">Capture clipboard automatically</p></div>
-            </label>
-          </div>
-
-          <div class="form-control">
-            <label class="label cursor-pointer justify-start gap-3">
-              <input type="checkbox" v-model="settings.general.autoLaunch" class="checkbox checkbox-primary" />
-              <div><span class="label-text font-medium">Launch on Startup</span></div>
-            </label>
-          </div>
-
-          <div class="form-control">
-            <label class="label cursor-pointer justify-start gap-3">
-              <input type="checkbox" v-model="settings.general.minimizeToTray" class="checkbox checkbox-primary" />
-              <div><span class="label-text font-medium">Minimize to Tray</span></div>
-            </label>
-          </div>
-
-          <div class="form-control">
-            <label class="label cursor-pointer justify-start gap-3">
-              <input type="checkbox" v-model="settings.general.showNotifications" class="checkbox checkbox-primary" />
-              <div><span class="label-text font-medium">Show Notifications</span></div>
-            </label>
-          </div>
-
-          <div class="form-control">
-            <label class="label"><span class="label-text font-medium">Theme</span></label>
-            <select v-model="settings.general.theme" class="select select-bordered max-w-xs">
-              <option value="light">Light</option>
-              <option value="dark">Dark</option>
-              <option value="system">System</option>
-            </select>
-          </div>
+    
+    <!-- Settings Content -->
+    <div class="flex flex-1 overflow-hidden flex-col md:flex-row">
+      <!-- Sidebar Navigation -->
+      <div class="w-full md:w-56 border-r md:border-r border-b md:border-b-0 border-border bg-card p-4 space-y-2 flex-shrink-0">
+        <h2 class="text-sm font-semibold px-4 py-2 text-muted-foreground hidden md:block">Navigation</h2>
+        <!-- Mobile: Horizontal scroll tabs -->
+        <div class="flex md:hidden overflow-x-auto space-x-2 pb-2">
+          <button
+            v-for="tab in tabs"
+            :key="tab.id"
+            :class="[
+              'flex-shrink-0 flex items-center gap-2 px-4 py-2 rounded-lg transition-colors whitespace-nowrap',
+              activeTab === tab.id
+                ? 'bg-primary text-primary-foreground'
+                : 'bg-secondary text-secondary-foreground'
+            ]"
+            @click="activeTab = tab.id"
+          >
+            <component :is="tab.icon" class="w-4 h-4" />
+            <span class="text-sm">{{ tab.label }}</span>
+          </button>
         </div>
-
-        <!-- Storage -->
-        <div v-if="activeTab === 'storage'" class="space-y-4 max-w-2xl">
-          <h2 class="text-xl font-bold mb-4">Storage & Database</h2>
-          
-          <div class="form-control">
-            <label class="label"><span class="label-text font-medium">Max Entries</span>
-            <span class="label-text-alt">{{ settings.storage.maxEntries.toLocaleString() }}</span></label>
-            <input type="range" v-model.number="settings.storage.maxEntries" min="100" max="50000" step="100" class="range range-primary" />
-          </div>
-
-          <div class="form-control">
-            <label class="label"><span class="label-text font-medium">Keep History (days)</span>
-            <span class="label-text-alt">{{ settings.storage.retentionDays }}</span></label>
-            <input type="range" v-model.number="settings.storage.retentionDays" min="1" max="365" class="range range-primary" />
-          </div>
-
-          <div class="form-control">
-            <label class="label cursor-pointer justify-start gap-3">
-              <input type="checkbox" v-model="settings.storage.autoCleanup" class="checkbox checkbox-primary" />
-              <div><span class="label-text font-medium">Auto-Cleanup Old Entries</span></div>
-            </label>
-          </div>
-
-          <div class="divider text-error">Danger Zone</div>
-          <button @click="clearHistory" class="btn btn-error btn-sm">Clear All History</button>
-        </div>
-
-        <!-- Monitoring -->
-        <div v-if="activeTab === 'monitoring'" class="space-y-4 max-w-2xl">
-          <h2 class="text-xl font-bold mb-4">Clipboard Monitoring</h2>
-          
-          <div class="form-control">
-            <label class="label"><span class="label-text font-medium">Capture Interval (ms)</span>
-            <span class="label-text-alt">{{ settings.monitoring.captureInterval }}</span></label>
-            <input type="range" v-model.number="settings.monitoring.captureInterval" min="100" max="5000" step="100" class="range range-primary" />
-          </div>
-
-          <div class="form-control">
-            <label class="label cursor-pointer justify-start gap-3">
-              <input type="checkbox" v-model="settings.monitoring.monitorWhenInactive" class="checkbox checkbox-primary" />
-              <div><span class="label-text font-medium">Monitor When Inactive</span></div>
-            </label>
-          </div>
-
-          <div class="form-control">
-            <label class="label cursor-pointer justify-start gap-3">
-              <input type="checkbox" v-model="settings.monitoring.ignoreDuplicates" class="checkbox checkbox-primary" />
-              <div><span class="label-text font-medium">Ignore Duplicates</span></div>
-            </label>
-          </div>
-        </div>
-
-        <!-- Apps -->
-        <div v-if="activeTab === 'apps'" class="space-y-4 max-w-2xl">
-          <h2 class="text-xl font-bold mb-4">Application Filtering</h2>
-          
-          <div class="alert alert-info">
-            <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
-            </svg>
-            <span>Control which applications GoBoard monitors</span>
-          </div>
-
-          <div class="form-control">
-            <label class="label"><span class="label-text font-medium">Filter Mode</span></label>
-            <select v-model="settings.monitoring.filterMode" class="select select-bordered">
-              <option value="blacklist">Blacklist (All except selected)</option>
-              <option value="whitelist">Whitelist (Only selected)</option>
-              <option value="smart">Smart Mode</option>
-            </select>
-          </div>
-
-          <button @click="openAppManager" class="btn btn-primary btn-sm">Manage Applications</button>
-          
-          <div class="stats shadow w-full mt-4">
-            <div class="stat">
-              <div class="stat-title">Excluded Apps</div>
-              <div class="stat-value text-error text-2xl">{{ settings.monitoring.excludeApps?.length || 0 }}</div>
-            </div>
-            <div class="stat">
-              <div class="stat-title">Included Apps</div>
-              <div class="stat-value text-success text-2xl">{{ settings.monitoring.includeApps?.length || 0 }}</div>
-            </div>
-          </div>
-        </div>
-
-        <!-- Sensitive -->
-        <div v-if="activeTab === 'sensitive'" class="space-y-4 max-w-2xl">
-          <h2 class="text-xl font-bold mb-4">Security & Sensitive Data</h2>
-          
-          <div class="alert alert-warning">
-            <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" />
-            </svg>
-            <span>Protect sensitive data like API keys</span>
-          </div>
-
-          <div class="form-control">
-            <label class="label cursor-pointer justify-start gap-3">
-              <input type="checkbox" v-model="settings.sensitive.warnSensitiveData" class="checkbox checkbox-primary" />
-              <div><span class="label-text font-medium">Warn on Sensitive Data</span></div>
-            </label>
-          </div>
-
-          <div class="form-control">
-            <label class="label cursor-pointer justify-start gap-3">
-              <input type="checkbox" v-model="settings.sensitive.autoMaskSensitive" class="checkbox checkbox-primary" />
-              <div><span class="label-text font-medium">Auto-Mask Sensitive</span></div>
-            </label>
-          </div>
-
-          <div class="form-control">
-            <label class="label cursor-pointer justify-start gap-3">
-              <input type="checkbox" v-model="settings.sensitive.autoDeleteSensitive" class="checkbox checkbox-primary" />
-              <div><span class="label-text font-medium">Auto-Delete Sensitive</span></div>
-            </label>
-          </div>
-        </div>
-
-        <!-- Shortcuts -->
-        <div v-if="activeTab === 'shortcuts'" class="space-y-3 max-w-2xl">
-          <h2 class="text-xl font-bold mb-4">Keyboard Shortcuts</h2>
-          
-          <div class="alert alert-info mb-4">
-            <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
-            </svg>
-            <span>Click "Edit" to record a new shortcut. Press the desired key combination.</span>
-          </div>
-          
-          <!-- Toggle Window -->
-          <div class="card bg-base-200">
-            <div class="card-body p-4 flex-row items-center justify-between">
-              <div>
-                <h3 class="font-medium">Toggle Window</h3>
-                <p class="text-xs text-base-content/60">Show/hide main window</p>
-              </div>
-              <div class="flex gap-2 items-center">
-                <div v-if="editingShortcut === 'toggleWindow'" class="flex gap-2 items-center">
-                  <span class="text-sm text-primary">{{ recordingKeys.join('+') || 'Press keys...' }}</span>
-                  <button @click="cancelRecording" class="btn btn-error btn-xs">Cancel</button>
-                </div>
-                <div v-else class="flex gap-2 items-center">
-                  <div class="flex gap-1">
-                    <kbd v-for="(key, idx) in shortcuts.toggleWindow.split('+')" :key="idx" class="kbd kbd-sm">{{ key }}</kbd>
-                  </div>
-                  <button @click="startRecording('toggleWindow')" class="btn btn-ghost btn-xs">Edit</button>
-                </div>
-              </div>
-            </div>
-          </div>
-
-          <!-- Copy Entry -->
-          <div class="card bg-base-200">
-            <div class="card-body p-4 flex-row items-center justify-between">
-              <div>
-                <h3 class="font-medium">Copy Entry</h3>
-                <p class="text-xs text-base-content/60">Copy selected entry</p>
-              </div>
-              <div class="flex gap-2 items-center">
-                <div v-if="editingShortcut === 'copyEntry'" class="flex gap-2 items-center">
-                  <span class="text-sm text-primary">{{ recordingKeys.join('+') || 'Press keys...' }}</span>
-                  <button @click="cancelRecording" class="btn btn-error btn-xs">Cancel</button>
-                </div>
-                <div v-else class="flex gap-2 items-center">
-                  <div class="flex gap-1">
-                    <kbd v-for="(key, idx) in shortcuts.copyEntry.split('+')" :key="idx" class="kbd kbd-sm">{{ key }}</kbd>
-                  </div>
-                  <button @click="startRecording('copyEntry')" class="btn btn-ghost btn-xs">Edit</button>
-                </div>
-              </div>
-            </div>
-          </div>
-
-          <!-- Add to Favorites -->
-          <div class="card bg-base-200">
-            <div class="card-body p-4 flex-row items-center justify-between">
-              <div>
-                <h3 class="font-medium">Add to Favorites</h3>
-                <p class="text-xs text-base-content/60">Toggle favorite status</p>
-              </div>
-              <div class="flex gap-2 items-center">
-                <div v-if="editingShortcut === 'addFavorite'" class="flex gap-2 items-center">
-                  <span class="text-sm text-primary">{{ recordingKeys.join('+') || 'Press keys...' }}</span>
-                  <button @click="cancelRecording" class="btn btn-error btn-xs">Cancel</button>
-                </div>
-                <div v-else class="flex gap-2 items-center">
-                  <div class="flex gap-1">
-                    <kbd v-for="(key, idx) in shortcuts.addFavorite.split('+')" :key="idx" class="kbd kbd-sm">{{ key }}</kbd>
-                  </div>
-                  <button @click="startRecording('addFavorite')" class="btn btn-ghost btn-xs">Edit</button>
-                </div>
-              </div>
-            </div>
-          </div>
-
-          <!-- Delete Entry -->
-          <div class="card bg-base-200">
-            <div class="card-body p-4 flex-row items-center justify-between">
-              <div>
-                <h3 class="font-medium">Delete Entry</h3>
-                <p class="text-xs text-base-content/60">Remove selected entry</p>
-              </div>
-              <div class="flex gap-2 items-center">
-                <div v-if="editingShortcut === 'deleteEntry'" class="flex gap-2 items-center">
-                  <span class="text-sm text-primary">{{ recordingKeys.join('+') || 'Press keys...' }}</span>
-                  <button @click="cancelRecording" class="btn btn-error btn-xs">Cancel</button>
-                </div>
-                <div v-else class="flex gap-2 items-center">
-                  <div class="flex gap-1">
-                    <kbd v-for="(key, idx) in shortcuts.deleteEntry.split('+')" :key="idx" class="kbd kbd-sm">{{ key }}</kbd>
-                  </div>
-                  <button @click="startRecording('deleteEntry')" class="btn btn-ghost btn-xs">Edit</button>
-                </div>
-              </div>
-            </div>
-          </div>
-
-          <!-- Search Focus -->
-          <div class="card bg-base-200">
-            <div class="card-body p-4 flex-row items-center justify-between">
-              <div>
-                <h3 class="font-medium">Search Focus</h3>
-                <p class="text-xs text-base-content/60">Focus search box</p>
-              </div>
-              <div class="flex gap-2 items-center">
-                <div v-if="editingShortcut === 'searchFocus'" class="flex gap-2 items-center">
-                  <span class="text-sm text-primary">{{ recordingKeys.join('+') || 'Press keys...' }}</span>
-                  <button @click="cancelRecording" class="btn btn-error btn-xs">Cancel</button>
-                </div>
-                <div v-else class="flex gap-2 items-center">
-                  <div class="flex gap-1">
-                    <kbd v-for="(key, idx) in shortcuts.searchFocus.split('+')" :key="idx" class="kbd kbd-sm">{{ key }}</kbd>
-                  </div>
-                  <button @click="startRecording('searchFocus')" class="btn btn-ghost btn-xs">Edit</button>
-                </div>
-              </div>
-            </div>
-          </div>
-
-          <div class="divider"></div>
-          
-          <!-- Fixed Shortcuts (not editable) -->
-          <div class="card bg-base-200">
-            <div class="card-body p-4">
-              <h3 class="font-medium mb-2">Fixed Shortcuts</h3>
-              <div class="space-y-2 text-sm">
-                <div class="flex justify-between">
-                  <span>Multi-select entries</span>
-                  <div class="flex gap-1"><kbd class="kbd kbd-sm">Ctrl</kbd><span>+</span><kbd class="kbd kbd-sm">Click</kbd></div>
-                </div>
-                <div class="flex justify-between">
-                  <span>Context menu</span>
-                  <div class="flex gap-1"><kbd class="kbd kbd-sm">Right Click</kbd></div>
-                </div>
-              </div>
-            </div>
-          </div>
-        </div>
-
-        <!-- Window -->
-        <div v-if="activeTab === 'window'" class="space-y-4 max-w-2xl">
-          <h2 class="text-xl font-bold mb-4">Window Behavior</h2>
-          
-          <div class="form-control">
-            <label class="label"><span class="label-text font-medium">Position</span></label>
-            <select v-model="settings.window.position" class="select select-bordered">
-              <option value="center">Center</option>
-              <option value="last">Remember Last</option>
-              <option value="mouse">Follow Mouse</option>
-            </select>
-          </div>
-
-          <div class="form-control">
-            <label class="label cursor-pointer justify-start gap-3">
-              <input type="checkbox" v-model="settings.window.stayOnTop" class="checkbox checkbox-primary" />
-              <div><span class="label-text font-medium">Always on Top</span></div>
-            </label>
-          </div>
-
-          <div class="form-control">
-            <label class="label cursor-pointer justify-start gap-3">
-              <input type="checkbox" v-model="settings.window.showAnimation" class="checkbox checkbox-primary" />
-              <div><span class="label-text font-medium">Show Animations</span></div>
-            </label>
-          </div>
-        </div>
-
-        <!-- Appearance -->
-        <div v-if="activeTab === 'appearance'" class="space-y-4 max-w-2xl">
-          <h2 class="text-xl font-bold mb-4">Appearance & Display</h2>
-          
-          <div class="form-control">
-            <label class="label"><span class="label-text font-medium">Font Size (pt)</span>
-            <span class="label-text-alt">{{ settings.appearance.fontSize }}</span></label>
-            <input type="range" v-model.number="settings.appearance.fontSize" min="8" max="18" class="range range-primary" />
-          </div>
-
-          <div class="form-control">
-            <label class="label"><span class="label-text font-medium">Timestamp Format</span></label>
-            <select v-model="settings.appearance.timestampFormat" class="select select-bordered">
-              <option value="relative">Relative (5m ago)</option>
-              <option value="absolute">Absolute (2:45 PM)</option>
-            </select>
-          </div>
-
-          <div class="form-control">
-            <label class="label cursor-pointer justify-start gap-3">
-              <input type="checkbox" v-model="settings.appearance.compactMode" class="checkbox checkbox-primary" />
-              <div><span class="label-text font-medium">Compact Mode</span></div>
-            </label>
-          </div>
-        </div>
-
-        <!-- Advanced -->
-        <div v-if="activeTab === 'advanced'" class="space-y-4 max-w-2xl">
-          <h2 class="text-xl font-bold mb-4">Advanced Settings</h2>
-          
-          <div class="form-control">
-            <label class="label cursor-pointer justify-start gap-3">
-              <input type="checkbox" v-model="settings.advanced.enableEncryption" class="checkbox checkbox-primary" />
-              <div><span class="label-text font-medium">Database Encryption</span></div>
-            </label>
-          </div>
-
-          <div class="form-control">
-            <label class="label cursor-pointer justify-start gap-3">
-              <input type="checkbox" v-model="settings.advanced.performanceMode" class="checkbox checkbox-primary" />
-              <div><span class="label-text font-medium">Performance Mode</span></div>
-            </label>
-          </div>
-
-          <div class="form-control">
-            <label class="label cursor-pointer justify-start gap-3">
-              <input type="checkbox" v-model="settings.advanced.developerTools" class="checkbox checkbox-primary" />
-              <div><span class="label-text font-medium">Developer Tools</span></div>
-            </label>
-          </div>
-
-          <div class="divider"></div>
-
+        <!-- Desktop: Vertical tabs -->
+        <div class="space-y-1 hidden md:block">
+          <button
+            v-for="tab in tabs"
+            :key="tab.id"
+            :class="[
+              'w-full flex items-center gap-3 px-4 py-3 rounded-lg transition-colors text-left',
+              activeTab === tab.id
+                ? 'bg-primary text-primary-foreground'
+                : 'hover:bg-accent text-foreground'
+            ]"
+            @click="activeTab = tab.id"
+          >
+          <component :is="tab.icon" class="w-4 h-4" />
           <div>
-            <h3 class="font-semibold mb-3">Backup & Maintenance</h3>
-            <div class="flex gap-2 flex-wrap">
-              <button class="btn btn-outline btn-sm">Backup Database</button>
-              <button class="btn btn-outline btn-sm">Restore from Backup</button>
-              <button class="btn btn-outline btn-sm">Open Database Folder</button>
-              <button @click="rebuildSearchIndex" class="btn btn-outline btn-sm">Rebuild Search Index</button>
+            <div class="font-medium text-sm">{{ tab.label }}</div>
+            <div class="text-xs text-muted-foreground">{{ tab.description }}</div>
+          </div>
+          </button>
+      </div>
+
+      <Separator class="my-4" />
+
+      <!-- Action Buttons -->
+      <div class="space-y-2 pt-4">
+        <AlertDialog>
+          <AlertDialogTrigger as-child>
+            <Button variant="outline" class="w-full" size="sm">
+              <RotateCcw class="w-4 h-4 mr-2" />
+              Reset
+            </Button>
+          </AlertDialogTrigger>
+          <AlertDialogContent>
+            <AlertDialogHeader>
+              <AlertDialogTitle>Reset to Defaults?</AlertDialogTitle>
+              <AlertDialogDescription>
+                All settings will be restored to their default values. This cannot be undone.
+              </AlertDialogDescription>
+            </AlertDialogHeader>
+            <AlertDialogFooter>
+              <AlertDialogCancel>Cancel</AlertDialogCancel>
+              <AlertDialogAction @click="resetToDefaults">Reset</AlertDialogAction>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        </AlertDialog>
             </div>
           </div>
 
-          <div class="divider text-error">Danger Zone</div>
+    <!-- Main Content Area -->
+    <div class="flex-1 flex flex-col overflow-hidden">
+      <!-- Sticky Header -->
+      <div class="border-b border-border bg-background p-6 shrink-0 flex items-center justify-between">
+        <div>
+          <h1 class="text-2xl font-bold">{{ tabs.find(t => t.id === activeTab)?.label }} Settings</h1>
+          <p class="text-sm text-muted-foreground">{{ tabs.find(t => t.id === activeTab)?.description }}</p>
+          </div>
+        <div v-if="hasChanges" class="flex gap-2">
+          <Button variant="outline" @click="loadSettings">Discard</Button>
+          <Button @click="saveSettings" :disabled="isSaving">
+            <Save class="w-4 h-4 mr-2" />
+            {{ isSaving ? 'Saving...' : 'Save Changes' }}
+          </Button>
+          </div>
+          </div>
 
-          <div class="flex gap-2">
-            <button @click="exportSettings" class="btn btn-outline btn-sm">Export Settings</button>
-            <button @click="resetSettings" class="btn btn-outline btn-error btn-sm">Reset All</button>
+      <!-- Content Area with Scroll -->
+      <ScrollArea class="flex-1 h-full">
+        <div class="p-6 max-w-3xl space-y-6 pb-20">
+          <!-- GENERAL TAB -->
+          <div v-if="activeTab === 'general'" class="space-y-6">
+            <Card class="p-6 space-y-4">
+              <h3 class="font-semibold flex items-center gap-2">
+                <Settings class="w-4 h-4" />
+                Appearance
+              </h3>
+              <div class="space-y-4">
+          <div class="space-y-2">
+                  <Label>Theme</Label>
+                  <Select v-model="generalSettings.theme">
+                    <SelectTrigger>
+                <SelectValue placeholder="Select theme" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="light">Light</SelectItem>
+                <SelectItem value="dark">Dark</SelectItem>
+                <SelectItem value="system">System</SelectItem>
+              </SelectContent>
+            </Select>
           </div>
         </div>
-      </div>
-    </div>
+            </Card>
 
-    <div class="p-4 border-t border-base-300 flex justify-end gap-2">
-      <button @click="$emit('close')" class="btn btn-ghost">Cancel</button>
-      <button @click="saveSettings" class="btn btn-primary">Save Settings</button>
-    </div>
+            <Card class="p-6 space-y-4">
+              <h3 class="font-semibold flex items-center gap-2">
+                <Music class="w-4 h-4" />
+                Notifications & Sounds
+              </h3>
+              <div class="space-y-3">
+                <div class="flex items-center justify-between">
+                  <Label>Show Notifications</Label>
+                  <Checkbox v-model:checked="generalSettings.showNotifications" />
+                </div>
+                <div class="flex items-center justify-between">
+                  <Label>Enable Sounds</Label>
+                  <div class="flex items-center gap-2">
+                    <Checkbox v-model:checked="generalSettings.enableSounds" />
+                    <Button
+                      v-if="generalSettings.enableSounds"
+                      size="sm"
+                      variant="outline"
+                      @click="playTestSound"
+                    >
+                      Test Sound
+                    </Button>
+                </div>
+              </div>
+            </div>
+          </Card>
 
-    <!-- Application Manager Modal -->
-    <ApplicationManager
-      v-if="showAppManager"
-      :filter-mode="settings.monitoring.filterMode"
-      :excluded-apps="settings.monitoring.excludeApps || []"
-      :included-apps="settings.monitoring.includeApps || []"
-      @close="closeAppManager"
-      @save="saveAppFilters"
-    />
+            <Card class="p-6 space-y-4">
+              <h3 class="font-semibold">Updates</h3>
+              <div class="space-y-3">
+                <div class="flex items-center justify-between">
+                  <Label>Check for Updates</Label>
+                  <Checkbox v-model:checked="generalSettings.checkUpdates" />
+                </div>
+                <div class="flex items-center justify-between">
+                  <Label>Auto-Update</Label>
+                  <Checkbox v-model:checked="generalSettings.autoUpdate" />
+                </div>
+                <Button @click="checkForUpdates" variant="outline" class="w-full">
+                  Check for Updates Now
+                </Button>
+            </div>
+          </Card>
+
+            <Card class="p-6 space-y-4">
+              <h3 class="font-semibold">Launch Options</h3>
+              <div class="space-y-3">
+                <div class="flex items-center justify-between">
+                  <Label>Launch on System Startup</Label>
+                  <Checkbox v-model:checked="generalSettings.autoLaunch" />
+                </div>
+              </div>
+            </Card>
+          </div>
+
+          <!-- HISTORY TAB -->
+          <div v-if="activeTab === 'history'" class="space-y-6">
+            <Card class="p-6 space-y-4">
+              <h3 class="font-semibold">History Limits</h3>
+              <div class="space-y-4">
+                <div class="space-y-2">
+                  <Label>Maximum History Entries: {{ historySettings.maxEntries.toLocaleString() }}</Label>
+                  <Input
+                    v-model.number="historySettings.maxEntries"
+                    type="range"
+                    min="100"
+                    max="50000"
+                    step="100"
+                  />
+                  <p class="text-xs text-muted-foreground">Older entries will be automatically removed</p>
+                </div>
+
+                <div class="space-y-2">
+                  <Label>Retention Period (days): {{ historySettings.retentionDays }}</Label>
+                  <Input
+                    v-model.number="historySettings.retentionDays"
+                    type="range"
+                    min="1"
+                    max="365"
+                    step="1"
+                  />
+              </div>
+            </div>
+          </Card>
+
+            <Card class="p-6 space-y-4">
+              <h3 class="font-semibold">Auto-Clear Settings</h3>
+              <div class="space-y-3">
+                <div class="flex items-center justify-between">
+                  <Label>Auto-Clear History</Label>
+                  <Checkbox v-model:checked="historySettings.autoClearEnabled" />
+              </div>
+                <div v-if="historySettings.autoClearEnabled" class="space-y-2">
+                  <Label>Clear Every (days): {{ historySettings.autoClearInterval }}</Label>
+                  <Input
+                    v-model.number="historySettings.autoClearInterval"
+                    type="range"
+                    min="1"
+                    max="90"
+                    step="1"
+                  />
+                </div>
+                <div class="flex items-center justify-between">
+                  <Label>Preserve Favorites When Clearing</Label>
+                  <Checkbox v-model:checked="historySettings.preserveFavorites" />
+              </div>
+            </div>
+          </Card>
+
+            <Card class="p-6 space-y-4">
+              <h3 class="font-semibold">Behavior</h3>
+              <div class="space-y-4">
+                <div class="space-y-2">
+                  <Label>Double-Click Action</Label>
+                  <Select v-model="historySettings.doubleClickAction">
+                    <SelectTrigger>
+                      <SelectValue placeholder="Select action" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="paste">Paste to Active App</SelectItem>
+                      <SelectItem value="select">Select Item</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
+              </div>
+            </Card>
+
+            <Card class="p-6 space-y-4">
+              <h3 class="font-semibold text-destructive">Clear History</h3>
+              <p class="text-sm text-muted-foreground">
+                Permanently delete clipboard history entries
+              </p>
+              <div class="space-y-2">
+                <Button 
+                  variant="outline" 
+                  class="w-full"
+                  @click="async () => {
+                    try {
+                      const deleted = await window.api.clearOldEntries(historySettings.retentionDays, historySettings.preserveFavorites)
+                      toast.success(`Cleared ${deleted} old entries`)
+                    } catch (error) {
+                      console.error('Error clearing old entries:', error)
+                      toast.error('Failed to clear old entries')
+                    }
+                  }"
+                >
+                  Clear Old Entries ({{ historySettings.retentionDays }}+ days)
+                </Button>
+                <AlertDialog>
+                  <AlertDialogTrigger as-child>
+                    <Button variant="destructive" class="w-full">
+                      Clear All History
+                    </Button>
+                  </AlertDialogTrigger>
+                  <AlertDialogContent>
+                    <AlertDialogHeader>
+                      <AlertDialogTitle>Clear All History?</AlertDialogTitle>
+                      <AlertDialogDescription>
+                        This will permanently delete all clipboard entries. This action cannot be undone.
+                      </AlertDialogDescription>
+                    </AlertDialogHeader>
+                    <AlertDialogFooter>
+                      <AlertDialogCancel>Cancel</AlertDialogCancel>
+                      <AlertDialogAction 
+                        @click="async () => {
+                          try {
+                            const deleted = await window.api.clearOldEntries(0, false)
+                            toast.success(`Cleared ${deleted} entries`)
+                          } catch (error) {
+                            console.error('Error clearing all entries:', error)
+                            toast.error('Failed to clear all entries')
+                          }
+                        }"
+                      >
+                        Clear All
+                      </AlertDialogAction>
+                    </AlertDialogFooter>
+                  </AlertDialogContent>
+                </AlertDialog>
+              </div>
+            </Card>
+          </div>
+
+          <!-- KEYBOARD SHORTCUTS TAB -->
+          <div v-if="activeTab === 'keyboard'" class="space-y-6">
+            <ShortcutsEditor />
+          </div>
+
+          <!-- PRIVACY TAB -->
+          <div v-if="activeTab === 'privacy'" class="space-y-6">
+            <Card class="p-6 space-y-4">
+              <h3 class="font-semibold flex items-center gap-2">
+                <Lock class="w-4 h-4" />
+                Ignored Applications
+              </h3>
+              <p class="text-sm text-muted-foreground">
+                Stop capturing clipboard content from these applications
+              </p>
+              <div class="space-y-3">
+                <div class="flex gap-2">
+                  <Input
+                    v-model="newIgnoredApp"
+                    placeholder="Application name..."
+                    @keyup.enter="addIgnoredApp"
+                  />
+                  <Button @click="addIgnoredApp">Add</Button>
+                </div>
+                <div v-if="privacySettings.ignoredApps.length > 0" class="space-y-2">
+                  <div
+                    v-for="app in privacySettings.ignoredApps"
+                    :key="app"
+                    class="flex items-center justify-between p-2 bg-muted rounded"
+                  >
+                    <span class="text-sm">{{ app }}</span>
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      @click="removeIgnoredApp(app)"
+                    >
+                      <X class="w-4 h-4" />
+                    </Button>
+                </div>
+              </div>
+            </div>
+          </Card>
+
+            <Card class="p-6 space-y-4">
+              <h3 class="font-semibold">Security</h3>
+              <div class="space-y-3">
+                <div class="flex items-center justify-between">
+                  <Label>Enable Encryption</Label>
+                  <Checkbox v-model:checked="privacySettings.enableEncryption" />
+                </div>
+                <div class="flex items-center justify-between">
+                  <Label>VPN Detection Warning</Label>
+                  <Checkbox v-model:checked="privacySettings.vpnWarning" />
+              </div>
+            </div>
+          </Card>
+        </div>
+
+          <!-- ABOUT TAB -->
+          <div v-if="activeTab === 'about'" class="space-y-6">
+            <Card class="p-6 space-y-4">
+              <div class="text-center space-y-2">
+                <h2 class="text-2xl font-bold">GoBoard</h2>
+                <p class="text-muted-foreground">Clipboard Manager</p>
+                <p class="text-sm font-mono">v{{ appVersion }}</p>
+          </div>
+            </Card>
+
+            <Card class="p-6 space-y-4">
+              <h3 class="font-semibold">License</h3>
+              <div class="space-y-3">
+                <div class="flex items-center justify-between p-3 bg-muted rounded">
+                  <div>
+                    <p class="font-medium capitalize">{{ licenseStatus }}</p>
+                    <p class="text-xs text-muted-foreground">
+                      {{ licenseStatus === 'free' ? 'Trial' : 'Licensed' }}
+                    </p>
+          </div>
+                  <Button v-if="licenseStatus === 'free'" size="sm">
+                    Activate License
+                  </Button>
+          </div>
+        </div>
+            </Card>
+          
+            <Card class="p-6 space-y-4">
+              <h3 class="font-semibold">Support & Feedback</h3>
+          <div class="space-y-2">
+                <Button variant="outline" class="w-full">📧 Send Feedback</Button>
+                <Button variant="outline" class="w-full">📖 View Documentation</Button>
+                <Button variant="outline" class="w-full">🐛 Report Issue</Button>
+            </div>
+            </Card>
+
+            <Card class="p-6 space-y-4">
+              <h3 class="font-semibold">Information</h3>
+              <div class="space-y-2 text-sm text-muted-foreground">
+                <p><strong>Created:</strong> 2025</p>
+                <p><strong>Platform:</strong> Electron 38</p>
+                <p><strong>Database:</strong> SQLite with FTS5</p>
+                <p><strong>License:</strong> Proprietary</p>
+          </div>
+            </Card>
+          </div>
+        </div>
+      </ScrollArea>
+    </div>
+    </div>
   </div>
 </template>

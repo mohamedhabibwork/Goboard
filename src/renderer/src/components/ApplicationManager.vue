@@ -1,16 +1,24 @@
 <script setup lang="ts">
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed, onMounted, type Ref, type ComputedRef } from 'vue'
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
+import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
+import { Label } from '@/components/ui/label'
+import { Checkbox } from '@/components/ui/checkbox'
+import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
+import { Card, CardContent } from '@/components/ui/card'
+import { Badge } from '@/components/ui/badge'
+import { Info, Search, Plus } from 'lucide-vue-next'
+import type { DiscoveredApp } from '../../../preload/index.d'
 
-interface App {
-  name: string
-  path?: string
-  icon: string
-  isRunning: boolean
-  copyCount?: number
-  lastUsed?: number
+interface App extends DiscoveredApp {
   isExcluded: boolean
   isIncluded: boolean
 }
+
+type FilterMode = 'blacklist' | 'whitelist' | 'smart'
+type TabValue = 'running' | 'all'
 
 const emit = defineEmits<{
   close: []
@@ -18,43 +26,43 @@ const emit = defineEmits<{
 }>()
 
 const props = defineProps<{
-  filterMode: 'blacklist' | 'whitelist' | 'smart'
+  filterMode: FilterMode
   excludedApps: string[]
   includedApps: string[]
   useRegexPatterns?: boolean
 }>()
 
-const searchQuery = ref('')
-const apps = ref<App[]>([])
-const loading = ref(false)
-const activeTab = ref<'running' | 'all'>('running')
-const customPattern = ref('')
-const showPatternInput = ref(false)
-const useRegex = ref(props.useRegexPatterns || false)
+const searchQuery: Ref<string> = ref('')
+const apps: Ref<App[]> = ref([])
+const loading: Ref<boolean> = ref(false)
+const activeTab: Ref<TabValue> = ref('running')
+const customPattern: Ref<string> = ref('')
+const showPatternInput: Ref<boolean> = ref(false)
+const useRegex: Ref<boolean> = ref(props.useRegexPatterns || false)
 
-const filteredApps = computed(() => {
-  const query = searchQuery.value.toLowerCase()
-  let filtered = apps.value.filter(app => 
+const filteredApps: ComputedRef<App[]> = computed(() => {
+  const query: string = searchQuery.value.toLowerCase()
+  let filtered: App[] = apps.value.filter((app: App) => 
     app.name.toLowerCase().includes(query) ||
     (app.path && app.path.toLowerCase().includes(query))
   )
   
   if (activeTab.value === 'running') {
-    filtered = filtered.filter(app => app.isRunning)
+    filtered = filtered.filter((app: App) => app.isRunning)
   }
   
   return filtered
 })
 
-const runningAppsCount = computed(() => 
-  apps.value.filter(app => app.isRunning).length
+const runningAppsCount: ComputedRef<number> = computed(() => 
+  apps.value.filter((app: App) => app.isRunning).length
 )
 
-const selectedCount = computed(() => {
+const selectedCount: ComputedRef<number> = computed(() => {
   if (props.filterMode === 'blacklist') {
-    return apps.value.filter(app => app.isExcluded).length
+    return apps.value.filter((app: App) => app.isExcluded).length
   } else {
-    return apps.value.filter(app => app.isIncluded).length
+    return apps.value.filter((app: App) => app.isIncluded).length
   }
 })
 
@@ -62,20 +70,17 @@ onMounted(async () => {
   await loadApps()
 })
 
-const loadApps = async () => {
+const loadApps = async (): Promise<void> => {
   loading.value = true
   try {
     // Try to get real running apps from native discovery
-    const discovered = await window.api.discoverRunningApps()
+    const discovered: DiscoveredApp[] = await window.api.discoverRunningApps()
     
     if (discovered && discovered.length > 0) {
-      apps.value = discovered.map((app: any) => ({
-        name: app.name,
-        path: app.path,
-        icon: app.icon,
-        isRunning: app.isRunning,
-        copyCount: 0,
-        lastUsed: Date.now(),
+      apps.value = discovered.map((app: DiscoveredApp): App => ({
+        ...app,
+        copyCount: app.copyCount || 0,
+        lastUsed: app.lastUsed || Date.now(),
         isExcluded: props.excludedApps.includes(app.name),
         isIncluded: props.includedApps.includes(app.name)
       }))
@@ -83,14 +88,14 @@ const loadApps = async () => {
       // Fallback to mock data if native discovery fails
       apps.value = []
     }
-  } catch (error) {
+  } catch (error: unknown) {
     console.error('Failed to load apps:', error)
   } finally {
     loading.value = false
   }
 }
 
-const toggleApp = (app: App) => {
+const toggleApp = (app: App): void => {
   if (props.filterMode === 'blacklist') {
     app.isExcluded = !app.isExcluded
   } else {
@@ -98,8 +103,8 @@ const toggleApp = (app: App) => {
   }
 }
 
-const selectAll = () => {
-  filteredApps.value.forEach(app => {
+const selectAll = (): void => {
+  filteredApps.value.forEach((app: App) => {
     if (props.filterMode === 'blacklist') {
       app.isExcluded = true
     } else {
@@ -108,8 +113,8 @@ const selectAll = () => {
   })
 }
 
-const deselectAll = () => {
-  filteredApps.value.forEach(app => {
+const deselectAll = (): void => {
+  filteredApps.value.forEach((app: App) => {
     if (props.filterMode === 'blacklist') {
       app.isExcluded = false
     } else {
@@ -118,10 +123,10 @@ const deselectAll = () => {
   })
 }
 
-const addCustomPattern = () => {
+const addCustomPattern = (): void => {
   if (!customPattern.value.trim()) return
   
-  const pattern = customPattern.value.trim()
+  const pattern: string = customPattern.value.trim()
   const app: App = {
     name: pattern,
     path: useRegex.value ? 'Regex Pattern' : 'Wildcard Pattern',
@@ -138,18 +143,18 @@ const addCustomPattern = () => {
   showPatternInput.value = false
 }
 
-const saveChanges = () => {
-  const excluded = apps.value.filter(app => app.isExcluded).map(app => app.name)
-  const included = apps.value.filter(app => app.isIncluded).map(app => app.name)
+const saveChanges = (): void => {
+  const excluded: string[] = apps.value.filter((app: App) => app.isExcluded).map((app: App) => app.name)
+  const included: string[] = apps.value.filter((app: App) => app.isIncluded).map((app: App) => app.name)
   emit('save', excluded, included)
   emit('close')
 }
 
-const formatLastUsed = (timestamp: number) => {
-  const diff = Date.now() - timestamp
-  const minutes = Math.floor(diff / 60000)
-  const hours = Math.floor(diff / 3600000)
-  const days = Math.floor(diff / 86400000)
+const formatLastUsed = (timestamp: number): string => {
+  const diff: number = Date.now() - timestamp
+  const minutes: number = Math.floor(diff / 60000)
+  const hours: number = Math.floor(diff / 3600000)
+  const days: number = Math.floor(diff / 86400000)
   
   if (minutes < 1) return 'Just now'
   if (minutes < 60) return `${minutes}m ago`
@@ -159,136 +164,113 @@ const formatLastUsed = (timestamp: number) => {
 </script>
 
 <template>
-  <div class="modal modal-open">
-    <div class="modal-box max-w-4xl h-[80vh] flex flex-col p-0">
+  <Dialog :open="true" @update:open="(open) => !open && $emit('close')">
+    <DialogContent class="max-w-4xl h-[80vh] flex flex-col p-0 gap-0">
       <!-- Header -->
-      <div class="p-6 border-b border-base-300">
-        <div class="flex items-center justify-between mb-4">
-          <div>
-            <h2 class="text-2xl font-bold">Manage Applications</h2>
-            <p class="text-sm text-base-content/60">
-              {{ filterMode === 'blacklist' ? 'Exclude apps from monitoring' : 'Include apps for monitoring' }}
-            </p>
-          </div>
-          <button @click="$emit('close')" class="btn btn-ghost btn-circle">
-            <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" />
-            </svg>
-          </button>
-        </div>
+      <DialogHeader class="p-6 border-b">
+        <DialogTitle>Manage Applications</DialogTitle>
+        <DialogDescription>
+          {{ filterMode === 'blacklist' ? 'Exclude apps from monitoring' : 'Include apps for monitoring' }}
+        </DialogDescription>
+      </DialogHeader>
+
+      <div class="p-6 pb-4 border-b">
 
         <!-- Search and Pattern Input -->
-        <div class="space-y-2">
+        <div class="space-y-3">
           <div class="flex gap-2">
-            <label class="input input-bordered flex items-center gap-2 flex-1">
-              <svg class="w-4 h-4 opacity-70" fill="currentColor" viewBox="0 0 20 20">
-                <path fill-rule="evenodd" d="M8 4a4 4 0 100 8 4 4 0 000-8zM2 8a6 6 0 1110.89 3.476l4.817 4.817a1 1 0 01-1.414 1.414l-4.816-4.816A6 6 0 012 8z" clip-rule="evenodd" />
-              </svg>
-              <input 
+            <div class="relative flex-1">
+              <Search class="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
+              <Input 
                 v-model="searchQuery"
                 type="text" 
                 placeholder="Search applications..." 
-                class="grow"
+                class="pl-9"
               />
-            </label>
-            <button @click="showPatternInput = !showPatternInput" class="btn btn-sm btn-primary">
-              <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4" />
-              </svg>
+            </div>
+            <Button @click="showPatternInput = !showPatternInput" size="sm" variant="secondary">
+              <Plus class="h-4 w-4 mr-1" />
               Pattern
-            </button>
-            <button @click="selectAll" class="btn btn-sm">Select All</button>
-            <button @click="deselectAll" class="btn btn-sm btn-ghost">Deselect All</button>
+            </Button>
+            <Button @click="selectAll" size="sm" variant="outline">Select All</Button>
+            <Button @click="deselectAll" size="sm" variant="ghost">Deselect All</Button>
           </div>
           
           <!-- Custom Pattern Input -->
-          <div v-if="showPatternInput" class="card bg-base-200 p-4">
-            <div class="flex gap-2 items-end">
-              <div class="flex-1">
-                <label class="label">
-                  <span class="label-text font-medium">Custom Pattern</span>
-                </label>
-                <input 
-                  v-model="customPattern"
-                  type="text" 
-                  :placeholder="useRegex ? 'e.g., /chrome|firefox/i' : 'e.g., Visual* or *Code*'"
-                  class="input input-bordered w-full"
-                  @keyup.enter="addCustomPattern"
-                />
-                <label class="label">
-                  <span class="label-text-alt">
+          <Card v-if="showPatternInput" class="bg-muted/50">
+            <CardContent class="pt-6">
+              <div class="flex gap-3 items-end">
+                <div class="flex-1 space-y-2">
+                  <Label for="pattern">Custom Pattern</Label>
+                  <Input 
+                    id="pattern"
+                    v-model="customPattern"
+                    type="text" 
+                    :placeholder="useRegex ? 'e.g., /chrome|firefox/i' : 'e.g., Visual* or *Code*'"
+                    @keyup.enter="addCustomPattern"
+                  />
+                  <p class="text-xs text-muted-foreground">
                     {{ useRegex ? 'Regex: /pattern/flags' : 'Wildcards: * matches any characters' }}
-                  </span>
-                </label>
+                  </p>
+                </div>
+                <div class="flex items-center space-x-2">
+                  <Checkbox id="regex" v-model:checked="useRegex" />
+                  <Label for="regex" class="cursor-pointer">Regex</Label>
+                </div>
+                <Button @click="addCustomPattern">Add Pattern</Button>
               </div>
-              <div class="form-control">
-                <label class="label cursor-pointer gap-2">
-                  <span class="label-text">Regex</span>
-                  <input type="checkbox" v-model="useRegex" class="checkbox checkbox-sm" />
-                </label>
-              </div>
-              <button @click="addCustomPattern" class="btn btn-primary">Add Pattern</button>
-            </div>
-          </div>
+            </CardContent>
+          </Card>
         </div>
       </div>
 
       <!-- Tabs -->
-      <div class="tabs tabs-boxed mx-6 mt-4">
-        <a 
-          @click="activeTab = 'running'" 
-          :class="['tab', { 'tab-active': activeTab === 'running' }]"
-        >
-          Running Apps ({{ runningAppsCount }})
-        </a>
-        <a 
-          @click="activeTab = 'all'" 
-          :class="['tab', { 'tab-active': activeTab === 'all' }]"
-        >
-          All Apps ({{ apps.length }})
-        </a>
-      </div>
+      <Tabs v-model="activeTab" class="mx-6 mt-4">
+        <TabsList class="grid w-full grid-cols-2">
+          <TabsTrigger value="running">
+            Running Apps ({{ runningAppsCount }})
+          </TabsTrigger>
+          <TabsTrigger value="all">
+            All Apps ({{ apps.length }})
+          </TabsTrigger>
+        </TabsList>
+      </Tabs>
 
       <!-- Info Alert -->
-      <div class="mx-6 mt-4">
-        <div class="alert alert-info">
-          <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
-          </svg>
-          <span class="text-sm">
-            <strong v-if="filterMode === 'blacklist'">Blacklist Mode:</strong>
-            <strong v-else>Whitelist Mode:</strong>
-            {{ filterMode === 'blacklist' 
-              ? 'GoBoard will capture from all apps except the ones you select below.' 
-              : 'GoBoard will only capture from the apps you select below.' 
-            }}
-          </span>
-        </div>
-      </div>
+      <Alert class="mx-6 mt-4">
+        <Info class="h-4 w-4" />
+        <AlertTitle>
+          {{ filterMode === 'blacklist' ? 'Blacklist Mode' : 'Whitelist Mode' }}
+        </AlertTitle>
+        <AlertDescription>
+          {{ filterMode === 'blacklist' 
+            ? 'GoBoard will capture from all apps except the ones you select below.' 
+            : 'GoBoard will only capture from the apps you select below.' 
+          }}
+        </AlertDescription>
+      </Alert>
 
       <!-- Apps List -->
       <div class="flex-1 overflow-y-auto px-6 py-4">
         <div v-if="loading" class="flex items-center justify-center h-full">
-          <span class="loading loading-spinner loading-lg"></span>
+          <div class="animate-spin rounded-full h-8 w-8 border-b-2 border-primary"></div>
         </div>
 
         <div v-else-if="filteredApps.length === 0" class="flex flex-col items-center justify-center h-full text-center">
-          <p class="text-base-content/60">No applications found</p>
+          <p class="text-muted-foreground">No applications found</p>
         </div>
 
         <div v-else class="space-y-2">
-          <div 
+          <Card 
             v-for="app in filteredApps" 
             :key="app.name"
             @click="toggleApp(app)"
-            class="card bg-base-200 hover:bg-base-300 cursor-pointer transition-colors"
+            class="cursor-pointer hover:bg-accent transition-colors"
           >
-            <div class="card-body p-4">
+            <CardContent class="p-4">
               <div class="flex items-center gap-4">
-                <input 
-                  type="checkbox"
+                <Checkbox
                   :checked="filterMode === 'blacklist' ? app.isExcluded : app.isIncluded"
-                  class="checkbox checkbox-primary"
                   @click.stop="toggleApp(app)"
                 />
                 
@@ -297,45 +279,44 @@ const formatLastUsed = (timestamp: number) => {
                 <div class="flex-1 min-w-0">
                   <div class="flex items-center gap-2">
                     <h3 class="font-medium">{{ app.name }}</h3>
-                    <span v-if="app.isRunning" class="badge badge-success badge-sm gap-1">
-                      <span class="w-2 h-2 bg-success rounded-full"></span>
+                    <Badge v-if="app.isRunning" variant="default" class="gap-1">
+                      <span class="w-2 h-2 bg-green-500 rounded-full"></span>
                       Running
-                    </span>
+                    </Badge>
                   </div>
-                  <p class="text-xs text-base-content/60 truncate">{{ app.path }}</p>
+                  <p class="text-xs text-muted-foreground truncate">{{ app.path }}</p>
                 </div>
                 
-                <div class="text-right">
-                  <div class="stats stats-horizontal shadow-sm">
-                    <div class="stat p-2">
-                      <div class="stat-title text-xs">Copies</div>
-                      <div class="stat-value text-sm">{{ app.copyCount }}</div>
+                <div class="text-right space-y-1">
+                  <div class="flex gap-4">
+                    <div>
+                      <div class="text-xs text-muted-foreground">Copies</div>
+                      <div class="text-sm font-semibold">{{ app.copyCount }}</div>
                     </div>
-                    <div class="stat p-2">
-                      <div class="stat-title text-xs">Last Used</div>
-                      <div class="stat-value text-sm">{{ formatLastUsed(app.lastUsed || 0) }}</div>
+                    <div>
+                      <div class="text-xs text-muted-foreground">Last Used</div>
+                      <div class="text-sm font-semibold">{{ formatLastUsed(app.lastUsed || 0) }}</div>
                     </div>
                   </div>
                 </div>
               </div>
-            </div>
-          </div>
+            </CardContent>
+          </Card>
         </div>
       </div>
 
       <!-- Footer -->
-      <div class="p-6 border-t border-base-300">
-        <div class="flex items-center justify-between">
-          <div class="text-sm text-base-content/60">
-            Selected: <strong>{{ selectedCount }}</strong> applications
+      <DialogFooter class="p-6 border-t">
+        <div class="flex items-center justify-between w-full">
+          <div class="text-sm text-muted-foreground">
+            Selected: <strong class="text-foreground">{{ selectedCount }}</strong> applications
           </div>
           <div class="flex gap-2">
-            <button @click="$emit('close')" class="btn btn-ghost">Cancel</button>
-            <button @click="saveChanges" class="btn btn-primary">Save Changes</button>
+            <Button variant="ghost" @click="$emit('close')">Cancel</Button>
+            <Button @click="saveChanges">Save Changes</Button>
           </div>
         </div>
-      </div>
-    </div>
-    <div class="modal-backdrop bg-black/50" @click="$emit('close')"></div>
-  </div>
+      </DialogFooter>
+    </DialogContent>
+  </Dialog>
 </template>

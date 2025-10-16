@@ -1,21 +1,57 @@
 <script setup lang="ts">
+import { ref, onMounted, type Ref } from 'vue'
+import { Button } from '@/components/ui/button'
+import { Settings, Sun, Minus, Square, X, Pause, Play } from 'lucide-vue-next'
+import { toast } from 'vue-sonner'
 
-const emit = defineEmits<{
+defineEmits<{
   'toggle-theme': []
   'open-settings': []
 }>()
 
-const minimize = () => {
+const isMonitoring: Ref<boolean> = ref(true)
+
+const minimize = (): void => {
   window.electron.ipcRenderer.send('window:minimize')
 }
 
-const maximize = () => {
+const maximize = (): void => {
   window.electron.ipcRenderer.send('window:maximize')
 }
 
-const close = () => {
+const close = (): void => {
   window.electron.ipcRenderer.send('window:close')
 }
+
+const toggleMonitoring = async (): Promise<void> => {
+  try {
+    if (isMonitoring.value) {
+      await window.api.pauseMonitoring()
+      isMonitoring.value = false
+      toast.info('Monitoring paused', {
+        description: 'Clipboard monitoring is now paused'
+      })
+    } else {
+      await window.api.resumeMonitoring()
+      isMonitoring.value = true
+      toast.success('Monitoring resumed', {
+        description: 'Clipboard monitoring is now active'
+      })
+    }
+  } catch (error) {
+    console.error('Failed to toggle monitoring:', error)
+    toast.error('Failed to toggle monitoring')
+  }
+}
+
+onMounted(async () => {
+  try {
+    const status = await window.api.getMonitorStatus()
+    isMonitoring.value = status.isRunning
+  } catch (error) {
+    console.error('Failed to get monitor status:', error)
+  }
+})
 </script>
 
 <template>
@@ -28,55 +64,67 @@ const close = () => {
     </div>
     
     <div class="title-bar-controls">
-      <button 
+      <Button 
+        @click="toggleMonitoring"
+        variant="ghost"
+        size="icon"
+        class="title-bar-button theme-button"
+        :class="{ 'monitoring-paused': !isMonitoring }"
+        :title="isMonitoring ? 'Pause monitoring (Ctrl+P)' : 'Resume monitoring (Ctrl+P)'"
+      >
+        <Pause v-if="isMonitoring" class="w-4 h-4" />
+        <Play v-else class="w-4 h-4" />
+      </Button>
+      
+      <Button 
         @click="$emit('open-settings')"
+        variant="ghost"
+        size="icon"
         class="title-bar-button theme-button"
         title="Settings"
       >
-        <svg class="w-4 h-4" fill="currentColor" viewBox="0 0 20 20">
-          <path fill-rule="evenodd" d="M11.49 3.17c-.38-1.56-2.6-1.56-2.98 0a1.532 1.532 0 01-2.286.948c-1.372-.836-2.942.734-2.106 2.106.54.886.061 2.042-.947 2.287-1.561.379-1.561 2.6 0 2.978a1.532 1.532 0 01.947 2.287c-.836 1.372.734 2.942 2.106 2.106a1.532 1.532 0 012.287.947c.379 1.561 2.6 1.561 2.978 0a1.533 1.533 0 012.287-.947c1.372.836 2.942-.734 2.106-2.106a1.533 1.533 0 01.947-2.287c1.561-.379 1.561-2.6 0-2.978a1.532 1.532 0 01-.947-2.287c.836-1.372-.734-2.942-2.106-2.106a1.532 1.532 0 01-2.287-.947zM10 13a3 3 0 100-6 3 3 0 000 6z" clip-rule="evenodd" />
-        </svg>
-      </button>
+        <Settings class="w-4 h-4" />
+      </Button>
       
-      <button 
+      <Button 
         @click="$emit('toggle-theme')"
+        variant="ghost"
+        size="icon"
         class="title-bar-button theme-button"
         title="Toggle theme"
       >
-        <svg class="w-4 h-4" fill="currentColor" viewBox="0 0 20 20">
-          <path d="M17.293 13.293A8 8 0 016.707 2.707a8.001 8.001 0 1010.586 10.586z" />
-        </svg>
-      </button>
+        <Sun class="w-4 h-4" />
+      </Button>
       
-      <button 
+      <Button 
         @click="minimize" 
+        variant="ghost"
+        size="icon"
         class="title-bar-button"
         title="Minimize"
       >
-        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M20 12H4" />
-        </svg>
-      </button>
+        <Minus class="w-4 h-4" />
+      </Button>
       
-      <button 
+      <Button 
         @click="maximize" 
+        variant="ghost"
+        size="icon"
         class="title-bar-button"
         title="Maximize"
       >
-        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 8V4m0 0h4M4 4l5 5m11-1V4m0 0h-4m4 0l-5 5M4 16v4m0 0h4m-4 0l5-5m11 5l-5-5m5 5v-4m0 4h-4" />
-        </svg>
-      </button>
+        <Square class="w-4 h-4" />
+      </Button>
       
-      <button 
+      <Button 
         @click="close" 
+        variant="ghost"
+        size="icon"
         class="title-bar-button close-button"
         title="Close"
       >
-        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" />
-        </svg>
-      </button>
+        <X class="w-4 h-4" />
+      </Button>
     </div>
   </div>
 </template>
@@ -143,6 +191,20 @@ const close = () => {
 
 .title-bar-button.theme-button {
   width: 40px;
+}
+
+.title-bar-button.monitoring-paused {
+  background-color: rgba(251, 191, 36, 0.2);
+  animation: pulse 2s cubic-bezier(0.4, 0, 0.6, 1) infinite;
+}
+
+@keyframes pulse {
+  0%, 100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.7;
+  }
 }
 
 .title-bar-button.close-button:hover {

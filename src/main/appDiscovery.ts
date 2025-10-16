@@ -47,38 +47,31 @@ export async function getActiveWindow(): Promise<ActiveWindowInfo> {
  */
 async function getActiveWindowWindows(): Promise<ActiveWindowInfo> {
   try {
+    // Use a simpler approach that doesn't require Add-Type
     const script = `
-      Add-Type @"
-        using System;
-        using System.Runtime.InteropServices;
-        using System.Text;
-        public class Win32 {
-          [DllImport("user32.dll")]
-          public static extern IntPtr GetForegroundWindow();
-          [DllImport("user32.dll")]
-          public static extern int GetWindowText(IntPtr hWnd, StringBuilder text, int count);
-          [DllImport("user32.dll")]
-          public static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint lpdwProcessId);
+      $hwnd = Add-Type -MemberDefinition '[DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();' -Name "Win" -Namespace Win32 -PassThru
+      $pid = (Get-Process | Where-Object {$_.MainWindowHandle -eq ($hwnd::GetForegroundWindow())}).Id
+      if ($pid) {
+        $process = Get-Process -Id $pid -ErrorAction SilentlyContinue
+        if ($process) {
+          @{
+            AppName = $process.ProcessName
+            WindowTitle = $process.MainWindowTitle
+            ProcessPath = $process.Path
+            Pid = $pid
+          } | ConvertTo-Json -Compress
         }
-"@
-      $hwnd = [Win32]::GetForegroundWindow()
-      $title = New-Object System.Text.StringBuilder 256
-      [void][Win32]::GetWindowText($hwnd, $title, 256)
-      $pid = 0
-      [void][Win32]::GetWindowThreadProcessId($hwnd, [ref]$pid)
-      $process = Get-Process -Id $pid -ErrorAction SilentlyContinue
-      if ($process) {
-        $result = @{
-          AppName = $process.ProcessName
-          WindowTitle = $title.ToString()
-          ProcessPath = $process.Path
-          Pid = $pid
-        }
-        $result | ConvertTo-Json -Compress
       }
-    `
+    `.replace(/\s+/g, ' ').trim()
     
-    const { stdout } = await execPromise(`powershell -Command "${script.replace(/\n/g, ' ')}"`)
+    const { stdout } = await execPromise(`powershell -NoProfile -Command "${script}"`, {
+      timeout: 2000
+    })
+    
+    if (!stdout.trim()) {
+      return getDefaultWindowInfo()
+    }
+    
     const result = JSON.parse(stdout.trim())
     
     return {
@@ -88,7 +81,7 @@ async function getActiveWindowWindows(): Promise<ActiveWindowInfo> {
       pid: result.Pid
     }
   } catch (error) {
-    console.error('Windows active window error:', error)
+    // Silently fail and return default - this is expected during rapid clipboard checks
     return getDefaultWindowInfo()
   }
 }

@@ -1,36 +1,53 @@
 <script setup lang="ts">
-import { ref, onMounted } from 'vue'
+import { ref, onMounted, type Ref } from 'vue'
+import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
+import { Button } from '@/components/ui/button'
+import { Checkbox } from '@/components/ui/checkbox'
+import { Label } from '@/components/ui/label'
+import { Slider } from '@/components/ui/slider'
+import { Separator } from '@/components/ui/separator'
+import { Card } from '@/components/ui/card'
+import { AlertTriangle } from 'lucide-vue-next'
+import { toast } from 'vue-sonner'
+
+interface Settings {
+  autoLaunch: boolean
+  keepHistoryDays: number
+  enableNotifications: boolean
+  monitoringEnabled: boolean
+  maxEntries: number
+}
 
 const emit = defineEmits<{
   close: []
 }>()
 
 // Settings state
-const autoLaunch = ref(false)
-const keepHistoryDays = ref(30)
-const enableNotifications = ref(true)
-const monitoringEnabled = ref(true)
-const maxEntries = ref(1000)
+const autoLaunch: Ref<boolean> = ref(false)
+const keepHistoryDays: Ref<number> = ref(30)
+const enableNotifications: Ref<boolean> = ref(true)
+const monitoringEnabled: Ref<boolean> = ref(true)
+const maxEntries: Ref<number> = ref(1000)
 
 // Load settings from localStorage
 onMounted(() => {
-  const savedSettings = localStorage.getItem('goboard-settings')
+  const savedSettings: string | null = localStorage.getItem('goboard-settings')
   if (savedSettings) {
     try {
-      const settings = JSON.parse(savedSettings)
+      const settings: Partial<Settings> = JSON.parse(savedSettings)
       autoLaunch.value = settings.autoLaunch ?? false
       keepHistoryDays.value = settings.keepHistoryDays ?? 30
       enableNotifications.value = settings.enableNotifications ?? true
       monitoringEnabled.value = settings.monitoringEnabled ?? true
       maxEntries.value = settings.maxEntries ?? 1000
-    } catch (error) {
+    } catch (error: unknown) {
       console.error('Failed to load settings:', error)
     }
   }
 })
 
-const saveSettings = () => {
-  const settings = {
+const saveSettings = (): void => {
+  const settings: Settings = {
     autoLaunch: autoLaunch.value,
     keepHistoryDays: keepHistoryDays.value,
     enableNotifications: enableNotifications.value,
@@ -38,166 +55,162 @@ const saveSettings = () => {
     maxEntries: maxEntries.value
   }
   localStorage.setItem('goboard-settings', JSON.stringify(settings))
+  toast.success('Settings saved successfully!')
   emit('close')
 }
 
-const clearHistory = async () => {
-  if (confirm('Are you sure you want to clear all clipboard history? This cannot be undone.')) {
-    try {
-      await window.api.clearOldEntries(0) // Clear all
-      alert('Clipboard history cleared successfully')
-    } catch (error) {
-      console.error('Failed to clear history:', error)
-      alert('Failed to clear history')
-    }
+const clearHistory = async (): Promise<void> => {
+  try {
+    await window.api.clearOldEntries(0)
+    toast.success('Clipboard history cleared successfully')
+  } catch (error: unknown) {
+    console.error('Failed to clear history:', error)
+    toast.error('Failed to clear history')
   }
 }
 
-const clearOldEntries = async () => {
+const clearOldEntries = async (): Promise<void> => {
   try {
-    const deleted = await window.api.clearOldEntries(keepHistoryDays.value)
-    alert(`Cleared ${deleted} old entries`)
-  } catch (error) {
+    const deleted: number = await window.api.clearOldEntries(keepHistoryDays.value)
+    toast.success(`Cleared ${deleted} old entries`)
+  } catch (error: unknown) {
     console.error('Failed to clear old entries:', error)
+    toast.error('Failed to clear old entries')
   }
 }
 </script>
 
 <template>
-  <div class="modal modal-open">
-    <div class="modal-box max-w-2xl">
-      <h3 class="font-bold text-lg mb-4">Settings</h3>
+  <Dialog :open="true" @update:open="(open) => !open && $emit('close')">
+    <DialogContent class="max-w-2xl max-h-[80vh] overflow-y-auto">
+      <DialogHeader>
+        <DialogTitle>Settings</DialogTitle>
+      </DialogHeader>
       
-      <div class="space-y-6">
+      <div class="space-y-6 py-4">
         <!-- General Settings -->
-        <div>
-          <h4 class="font-semibold mb-3 text-base-content/80">General</h4>
+        <div class="space-y-4">
+          <h4 class="font-semibold text-sm text-muted-foreground uppercase tracking-wider">General</h4>
           
-          <div class="form-control">
-            <label class="label cursor-pointer justify-start gap-3">
-              <input 
-                type="checkbox" 
-                v-model="autoLaunch"
-                class="checkbox checkbox-primary" 
-              />
-              <span class="label-text">Launch on system startup</span>
-            </label>
+          <div class="flex items-center space-x-3">
+            <Checkbox id="autoLaunch" v-model:checked="autoLaunch" />
+            <Label for="autoLaunch" class="cursor-pointer">Launch on system startup</Label>
           </div>
           
-          <div class="form-control">
-            <label class="label cursor-pointer justify-start gap-3">
-              <input 
-                type="checkbox" 
-                v-model="monitoringEnabled"
-                class="checkbox checkbox-primary" 
-              />
-              <span class="label-text">Enable clipboard monitoring</span>
-            </label>
+          <div class="flex items-center space-x-3">
+            <Checkbox id="monitoring" v-model:checked="monitoringEnabled" />
+            <Label for="monitoring" class="cursor-pointer">Enable clipboard monitoring</Label>
           </div>
           
-          <div class="form-control">
-            <label class="label cursor-pointer justify-start gap-3">
-              <input 
-                type="checkbox" 
-                v-model="enableNotifications"
-                class="checkbox checkbox-primary" 
-              />
-              <span class="label-text">Show notifications</span>
-            </label>
+          <div class="flex items-center space-x-3">
+            <Checkbox id="notifications" v-model:checked="enableNotifications" />
+            <Label for="notifications" class="cursor-pointer">Show notifications</Label>
           </div>
         </div>
         
+        <Separator />
+        
         <!-- History Settings -->
-        <div>
-          <h4 class="font-semibold mb-3 text-base-content/80">History</h4>
+        <div class="space-y-4">
+          <h4 class="font-semibold text-sm text-muted-foreground uppercase tracking-wider">History</h4>
           
-          <div class="form-control">
-            <label class="label">
-              <span class="label-text">Keep history for (days)</span>
-              <span class="label-text-alt">{{ keepHistoryDays }} days</span>
-            </label>
-            <input 
-              type="range" 
-              v-model.number="keepHistoryDays"
-              min="1" 
-              max="365" 
-              class="range range-primary" 
-              step="1"
+          <div class="space-y-2">
+            <div class="flex justify-between">
+              <Label>Keep history for (days)</Label>
+              <span class="text-sm text-muted-foreground">{{ keepHistoryDays }} days</span>
+            </div>
+            <Slider 
+              :model-value="[keepHistoryDays]"
+              @update:model-value="(val) => keepHistoryDays = val[0]"
+              :min="1" 
+              :max="365" 
+              :step="1"
             />
-            <div class="w-full flex justify-between text-xs px-2 mt-1">
+            <div class="flex justify-between text-xs text-muted-foreground">
               <span>1 day</span>
-              <span>30 days</span>
               <span>365 days</span>
             </div>
           </div>
           
-          <div class="form-control mt-4">
-            <label class="label">
-              <span class="label-text">Maximum entries</span>
-              <span class="label-text-alt">{{ maxEntries }} entries</span>
-            </label>
-            <input 
-              type="range" 
-              v-model.number="maxEntries"
-              min="100" 
-              max="10000" 
-              class="range range-primary" 
-              step="100"
+          <div class="space-y-2">
+            <div class="flex justify-between">
+              <Label>Maximum entries</Label>
+              <span class="text-sm text-muted-foreground">{{ maxEntries }}</span>
+            </div>
+            <Slider 
+              :model-value="[maxEntries]"
+              @update:model-value="(val) => maxEntries = val[0]"
+              :min="100" 
+              :max="10000" 
+              :step="100"
             />
-            <div class="w-full flex justify-between text-xs px-2 mt-1">
+            <div class="flex justify-between text-xs text-muted-foreground">
               <span>100</span>
-              <span>5000</span>
-              <span>10000</span>
+              <span>10,000</span>
             </div>
           </div>
         </div>
+        
+        <Separator />
         
         <!-- Keyboard Shortcuts -->
-        <div>
-          <h4 class="font-semibold mb-3 text-base-content/80">Keyboard Shortcuts</h4>
-          <div class="space-y-2">
-            <div class="flex justify-between items-center p-3 bg-base-200 rounded-lg">
+        <div class="space-y-3">
+          <h4 class="font-semibold text-sm text-muted-foreground uppercase tracking-wider">Keyboard Shortcuts</h4>
+          <Card class="p-3 bg-muted/50">
+            <div class="flex justify-between items-center">
               <span class="text-sm">Toggle window</span>
-              <kbd class="kbd kbd-sm">Ctrl</kbd>
-              <span>+</span>
-              <kbd class="kbd kbd-sm">Alt</kbd>
-              <span>+</span>
-              <kbd class="kbd kbd-sm">V</kbd>
+              <div class="flex items-center gap-1">
+                <kbd class="px-2 py-1 text-xs bg-background border rounded">Ctrl</kbd>
+                <span class="text-muted-foreground">+</span>
+                <kbd class="px-2 py-1 text-xs bg-background border rounded">Alt</kbd>
+                <span class="text-muted-foreground">+</span>
+                <kbd class="px-2 py-1 text-xs bg-background border rounded">V</kbd>
+              </div>
             </div>
-            <div class="flex justify-between items-center p-3 bg-base-200 rounded-lg">
+          </Card>
+          <Card class="p-3 bg-muted/50">
+            <div class="flex justify-between items-center">
               <span class="text-sm">Multi-select</span>
-              <kbd class="kbd kbd-sm">Ctrl</kbd>
-              <span>+</span>
-              <kbd class="kbd kbd-sm">Click</kbd>
+              <div class="flex items-center gap-1">
+                <kbd class="px-2 py-1 text-xs bg-background border rounded">Ctrl</kbd>
+                <span class="text-muted-foreground">+</span>
+                <kbd class="px-2 py-1 text-xs bg-background border rounded">Click</kbd>
+              </div>
             </div>
-          </div>
+          </Card>
         </div>
         
+        <Separator />
+        
         <!-- Danger Zone -->
-        <div>
-          <h4 class="font-semibold mb-3 text-error">Danger Zone</h4>
+        <div class="space-y-3">
+          <div class="flex items-center gap-2">
+            <AlertTriangle class="h-4 w-4 text-destructive" />
+            <h4 class="font-semibold text-sm text-destructive uppercase tracking-wider">Danger Zone</h4>
+          </div>
           <div class="flex gap-2">
-            <button 
+            <Button 
+              variant="outline"
+              size="sm"
               @click="clearOldEntries"
-              class="btn btn-warning btn-sm"
             >
               Clear Old Entries
-            </button>
-            <button 
+            </Button>
+            <Button 
+              variant="destructive"
+              size="sm"
               @click="clearHistory"
-              class="btn btn-error btn-sm"
             >
               Clear All History
-            </button>
+            </Button>
           </div>
         </div>
       </div>
       
-      <div class="modal-action">
-        <button @click="emit('close')" class="btn btn-ghost">Cancel</button>
-        <button @click="saveSettings" class="btn btn-primary">Save Settings</button>
-      </div>
-    </div>
-    <div class="modal-backdrop" @click="emit('close')"></div>
-  </div>
+      <DialogFooter>
+        <Button variant="ghost" @click="$emit('close')">Cancel</Button>
+        <Button @click="saveSettings">Save Settings</Button>
+      </DialogFooter>
+    </DialogContent>
+  </Dialog>
 </template>

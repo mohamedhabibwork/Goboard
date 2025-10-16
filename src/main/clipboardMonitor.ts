@@ -114,7 +114,7 @@ class ClipboardMonitor {
       // Create entry
       const entry: Omit<ClipboardEntry, 'id'> = {
         content,
-        contentType,
+        contentType: contentType as 'text' | 'image' | 'email' | 'color' | 'file' | 'html' | 'link' | 'rtf',
         contentHash,
         sourceApp,
         windowTitle,
@@ -136,7 +136,7 @@ class ClipboardMonitor {
     }
   }
 
-  private detectContentType(content: string): string {
+  private detectContentType(content: string): 'text' | 'url' | 'email' | 'color' | 'file' | 'html' | 'json' | 'code' | 'markdown' {
     // URL detection
     const urlRegex = /^https?:\/\/.+/i
     if (urlRegex.test(content.trim())) {
@@ -149,12 +149,18 @@ class ClipboardMonitor {
       return 'email'
     }
 
-    // JSON detection
-    try {
-      JSON.parse(content)
-      return 'json'
-    } catch {
-      // Not JSON
+    // JSON detection - must be valid JSON object or array
+    if ((content.trim().startsWith('{') && content.trim().endsWith('}')) ||
+        (content.trim().startsWith('[') && content.trim().endsWith(']'))) {
+      try {
+        JSON.parse(content)
+        // Additional check: must have some structure (not just empty {} or [])
+        if (content.trim().length > 2) {
+          return 'json'
+        }
+      } catch {
+        // Not valid JSON
+      }
     }
 
     // HTML detection
@@ -226,7 +232,7 @@ class ClipboardMonitor {
     }
   }
 
-  private async getActiveWindowInfo() {
+  private async getActiveWindowInfo(): Promise<{ appName: string; windowTitle: string }> {
     try {
       return await getActiveWindow()
     } catch (error) {

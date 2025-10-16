@@ -12,6 +12,18 @@
     "paths": {
       "@renderer/*": [
         "src/renderer/src/*"
+      ],
+      "@/*": [
+        "src/renderer/src/*"
+      ],
+      "@components/*": [
+        "src/renderer/src/components/*"
+      ],
+      "@composables/*": [
+        "src/renderer/src/composables/*"
+      ],
+      "@lib/*": [
+        "src/renderer/src/lib/*"
       ]
     }
   }

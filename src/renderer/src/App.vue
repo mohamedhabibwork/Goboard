@@ -1,23 +1,26 @@
 <script setup lang="ts">
-import { ref, onMounted } from 'vue'
+import { ref, onMounted, type Ref } from 'vue'
 import TitleBar from './components/TitleBar.vue'
 import Sidebar from './components/Sidebar.vue'
 import PreviewPanel from './components/PreviewPanel.vue'
 import SettingsPage from './components/SettingsPage.vue'
-import Toast from './components/Toast.vue'
-import { useToast } from './composables/useToast'
+import { Toaster } from './components/ui/sonner'
+import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from './components/ui/resizable'
+import type { ClipboardEntry as ClipboardEntryType } from '../../preload/index.d'
 
-const selectedEntries = ref<any[]>([])
-const currentView = ref<'main' | 'settings'>('main')
-const currentTheme = ref<'light' | 'dark'>('light')
-const { toasts, removeToast } = useToast()
+type ViewMode = 'main' | 'settings'
+type Theme = 'light' | 'dark'
 
-const reloadTrigger = ref(0)
+const selectedEntries: Ref<ClipboardEntryType[]> = ref([])
+const currentView: Ref<ViewMode> = ref('main')
+const currentTheme: Ref<Theme> = ref('light')
 
-const handleEntrySelect = (entry: any, event?: MouseEvent) => {
+const reloadTrigger: Ref<number> = ref(0)
+
+const handleEntrySelect = (entry: ClipboardEntryType, event?: MouseEvent): void => {
   if (event?.ctrlKey || event?.metaKey) {
     // Multi-select with Ctrl/Cmd
-    const index = selectedEntries.value.findIndex(e => e.id === entry.id)
+    const index: number = selectedEntries.value.findIndex((e: ClipboardEntryType) => e.id === entry.id)
     if (index > -1) {
       selectedEntries.value.splice(index, 1)
     } else {
@@ -29,33 +32,44 @@ const handleEntrySelect = (entry: any, event?: MouseEvent) => {
   }
 }
 
-const handleEntryDeleted = () => {
+const handleEntryDeleted = (): void => {
   // Clear selection after delete
   selectedEntries.value = []
   // Trigger reload in Sidebar
   reloadTrigger.value++
 }
 
-const toggleTheme = () => {
+const toggleTheme = (): void => {
   currentTheme.value = currentTheme.value === 'light' ? 'dark' : 'light'
-  document.documentElement.setAttribute('data-theme', currentTheme.value)
+
+  if (currentTheme.value === 'dark') {
+    document.documentElement.classList.add('dark')
+  } else {
+    document.documentElement.classList.remove('dark')
+  }
+
   localStorage.setItem('theme', currentTheme.value)
 }
 
-const openSettings = () => {
+const openSettings = (): void => {
   currentView.value = 'settings'
 }
 
-const closeSettings = () => {
+const closeSettings = (): void => {
   currentView.value = 'main'
 }
 
 onMounted(() => {
   // Restore theme from localStorage
-  const savedTheme = localStorage.getItem('theme') as 'light' | 'dark' | null
-  if (savedTheme) {
-    currentTheme.value = savedTheme
-    document.documentElement.setAttribute('data-theme', savedTheme)
+  const savedTheme: string | null = localStorage.getItem('theme')
+  if (savedTheme && (savedTheme === 'light' || savedTheme === 'dark')) {
+    currentTheme.value = savedTheme as Theme
+
+    if (savedTheme === 'dark') {
+      document.documentElement.classList.add('dark')
+    } else {
+      document.documentElement.classList.remove('dark')
+    }
   }
 })
 </script>
@@ -70,19 +84,27 @@ onMounted(() => {
     
     <!-- Main Content -->
     <div v-if="currentView === 'main'" class="app-content">
-      <!-- Sidebar with clipboard history -->
-      <Sidebar 
-        :selected-entries="selectedEntries"
-        :reload-trigger="reloadTrigger"
-        @select-entry="handleEntrySelect"
-      />
-      
-      <!-- Preview Panel -->
-      <PreviewPanel 
-        :entry="selectedEntries[0]" 
-        :selected-count="selectedEntries.length"
-        @entry-deleted="handleEntryDeleted"
-      />
+      <ResizablePanelGroup direction="horizontal" class="h-full">
+        <!-- Sidebar with clipboard history -->
+        <ResizablePanel :default-size="30" :min-size="20" :max-size="50">
+          <Sidebar 
+            :selected-entries="selectedEntries"
+            :reload-trigger="reloadTrigger"
+            @select-entry="handleEntrySelect"
+          />
+        </ResizablePanel>
+        
+        <ResizableHandle />
+        
+        <!-- Preview Panel -->
+        <ResizablePanel :default-size="70" :min-size="50">
+          <PreviewPanel 
+            :entry="selectedEntries[0]" 
+            :selected-count="selectedEntries.length"
+            @entry-deleted="handleEntryDeleted"
+          />
+        </ResizablePanel>
+      </ResizablePanelGroup>
     </div>
     
     <!-- Settings Page -->
@@ -91,15 +113,8 @@ onMounted(() => {
       @close="closeSettings"
     />
 
-    <!-- Toast Notifications -->
-    <Toast
-      v-for="toast in toasts"
-      :key="toast.id"
-      :message="toast.message"
-      :type="toast.type"
-      :duration="toast.duration"
-      @close="removeToast(toast.id)"
-    />
+    <!-- shadcn-vue Sonner Toaster -->
+    <Toaster position="top-right" rich-colors />
   </div>
 </template>
 
@@ -115,5 +130,12 @@ onMounted(() => {
   display: flex;
   flex: 1;
   overflow: hidden;
+}
+
+/* Responsive: Stack vertically on small screens */
+@media (max-width: 768px) {
+  .app-content {
+    flex-direction: column;
+  }
 }
 </style>
